@@ -161,8 +161,13 @@ def draw_panel(fig, ax_left, ax_top_in, ax_width, ax_height_in, fig_h, var, styl
     if style == "box":
         for arr in (raw["alta"], raw["obito"]):
             if len(arr):
-                vals.append(np.percentile(arr, 2))
-                vals.append(np.percentile(arr, 90))
+                # extremos dos bigodes (1,5 x IIQ, limitados aos dados), como no
+                # matplotlib boxplot: garante caixa + bigodes inteiros no eixo
+                q1, q3 = np.percentile(arr, [25, 75])
+                iqr = q3 - q1
+                inside = arr[(arr >= q1 - 1.5 * iqr) & (arr <= q3 + 1.5 * iqr)]
+                vals.append(inside.min() if len(inside) else q1)
+                vals.append(inside.max() if len(inside) else q3)
     for lo, hi, _ in windows:
         if lo is not None:
             vals.append(lo)
@@ -227,8 +232,8 @@ def draw_panel(fig, ax_left, ax_top_in, ax_width, ax_height_in, fig_h, var, styl
 
     ax.set_xlim(xlim)
     nbins_override = {"Ferritina": 5}
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=nbins_override.get(var, 9),
-                                           steps=[1, 2, 2.5, 5, 10], min_n_ticks=5))
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=nbins_override.get(var, 5),
+                                           steps=[1, 2, 2.5, 5, 10], min_n_ticks=4))
     ax.set_ylim(-0.6, 1.6)
     ax.set_yticks([0, 1])
     ax.set_yticklabels(["Alta", "Óbito"], fontsize=10.0, fontweight="bold")
