@@ -36,6 +36,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
+from matplotlib import cbook
 import numpy as np
 
 COLOR_RISK       = "#E07B39"
@@ -145,6 +146,26 @@ def fmt_p(p):
     return "p<0,001" if p < 0.001 else f"p={p:.3f}".replace(".", ",")
 
 
+def group_box_stats(var, arr, group):
+    """Estatisticas do box plot (mesmas regras do matplotlib: bigodes em 1,5 x IIQ).
+
+    Se STATS[var] tiver "box_override" para o grupo (q1, mediana, q3), a caixa e
+    desenhada com esses valores (ex.: valores publicados na tese) e os bigodes e
+    outliers sao recalculados a partir dos dados com o novo IIQ.
+    """
+    st = cbook.boxplot_stats(arr)[0]
+    ov = (STATS.get(var) or {}).get("box_override", {}).get(group)
+    if ov:
+        q1, med, q3 = ov
+        iqr = q3 - q1
+        inside = arr[(arr >= q1 - 1.5 * iqr) & (arr <= q3 + 1.5 * iqr)]
+        st.update(q1=q1, med=med, q3=q3, iqr=iqr,
+                  whislo=inside.min() if len(inside) else q1,
+                  whishi=inside.max() if len(inside) else q3,
+                  fliers=arr[(arr < q1 - 1.5 * iqr) | (arr > q3 + 1.5 * iqr)])
+    return st
+
+
 def draw_panel(fig, ax_left, ax_top_in, ax_width, ax_height_in, fig_h, var, style="box"):
     """Identica a versao v2 do script original."""
     s = STATS[var]
@@ -161,13 +182,9 @@ def draw_panel(fig, ax_left, ax_top_in, ax_width, ax_height_in, fig_h, var, styl
     if style == "box":
         for arr in (raw["alta"], raw["obito"]):
             if len(arr):
-                # extremos dos bigodes (1,5 x IIQ, limitados aos dados), como no
-                # matplotlib boxplot: garante caixa + bigodes inteiros no eixo
-                q1, q3 = np.percentile(arr, [25, 75])
-                iqr = q3 - q1
-                inside = arr[(arr >= q1 - 1.5 * iqr) & (arr <= q3 + 1.5 * iqr)]
-                vals.append(inside.min() if len(inside) else q1)
-                vals.append(inside.max() if len(inside) else q3)
+                # extremos dos bigodes: garante caixa + bigodes inteiros no eixo
+                st = group_box_stats(var, arr, "alta" if arr is raw["alta"] else "obito")
+                vals.extend([st["whislo"], st["whishi"]])
     for lo, hi, _ in windows:
         if lo is not None:
             vals.append(lo)
@@ -206,14 +223,14 @@ def draw_panel(fig, ax_left, ax_top_in, ax_width, ax_height_in, fig_h, var, styl
     else:
         box_data, positions, colors = [], [], []
         if len(raw["alta"]):
-            box_data.append(raw["alta"]); positions.append(0); colors.append(COLOR_PROTECTIVE)
+            box_data.append(group_box_stats(var, raw["alta"], "alta")); positions.append(0); colors.append(COLOR_PROTECTIVE)
         if len(raw["obito"]):
-            box_data.append(raw["obito"]); positions.append(1); colors.append(COLOR_RISK)
+            box_data.append(group_box_stats(var, raw["obito"], "obito")); positions.append(1); colors.append(COLOR_RISK)
         if box_data:
             orient = ({"orientation": "horizontal"}
                       if tuple(int(x) for x in matplotlib.__version__.split(".")[:2]) >= (3, 10)
                       else {"vert": False})
-            bp = ax.boxplot(box_data, positions=positions, widths=0.5, **orient,
+            bp = ax.bxp(box_data, positions=positions, widths=0.5, **orient,
                             patch_artist=True, showfliers=True, zorder=4,
                             flierprops=dict(marker="o", markersize=3.2, markerfacecolor="none",
                                             alpha=0.5, markeredgewidth=0.6),

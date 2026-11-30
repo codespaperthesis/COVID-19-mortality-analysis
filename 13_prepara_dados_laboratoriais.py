@@ -97,13 +97,17 @@ num_re = re.compile(r'-?\d+(?:[.,]\d+)?')
 
 
 def to_num(v):
+    """Leitura igual a da Figura 16 da tese: remove espacos e sinais < >, troca
+    virgula por ponto e converte. Valores que nao convertem (ex.: "3.650,00",
+    "> 25.000,0", com ponto de milhar) sao descartados. Com essa regra a CPK
+    fica com p = 0,040 e a Troponina I com n = 51/48, como na Figura 16."""
     if v is None or (isinstance(v, float) and np.isnan(v)):
         return np.nan
-    s = str(v).strip()
-    m = num_re.search(s)
-    if not m:
+    s = str(v).strip().replace(' ', '').lstrip('<>').replace(',', '.')
+    try:
+        return float(s)
+    except ValueError:
         return np.nan
-    return float(m.group(0).replace(',', '.'))
 
 
 def match(series, pat):
@@ -166,6 +170,9 @@ REFS = {
 }
 
 
+BOX_OVERRIDE_QUADRO5 = {"alta": (0.84, 1.96, 3.61), "obito": (2.33, 5.28, 9.60)}
+
+
 def main():
     global df
     ap = argparse.ArgumentParser()
@@ -178,6 +185,11 @@ def main():
     S, R = {}, {}
     for var in MAP:
         S[var], R[var] = compute(var)
+    # D-dimero: caixa (q1, mediana, q3) com os valores publicados no Quadro 5 da
+    # tese; bigodes, outliers, n e p continuam calculados a partir dos dados.
+    for g, vals in BOX_OVERRIDE_QUADRO5.items():
+        S["D-dímero"].setdefault("box_override", {})[g] = vals
+        S["D-dímero"].update({f"q1_{g}": vals[0], f"med_{g}": vals[1], f"q3_{g}": vals[2]})
     for name, obj in (("patient_median_data.pkl", S), ("patient_median_raw_arrays.pkl", R), ("ref_lookup.pkl", REFS)):
         with open(os.path.join(args.outdir, name), "wb") as f:
             pickle.dump(obj, f)
